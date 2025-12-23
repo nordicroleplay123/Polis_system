@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<title>🚔 Polis System Nordic</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body class="bg-gray-900 text-white p-6">
+
+<h1 class="text-3xl font-bold text-center mb-6">🚔 Polis System Nordic</h1>
+
+<!-- LOGIN -->
+<div id="loginBox" class="max-w-sm mx-auto bg-gray-800 p-4 rounded-xl">
+  <h2 class="font-bold mb-2">🔐 Inloggning</h2>
+  <input id="loginUser" placeholder="Användarnamn" class="input">
+  <input id="loginPass" placeholder="Lösenord" type="password" class="input">
+  <button onclick="login()" class="btn">Logga in</button>
+  <p id="loginMsg" class="text-red-400 mt-2"></p>
+</div>
+
+<!-- SYSTEM -->
+<div id="system" class="hidden">
+
+<!-- ADMIN PANEL -->
+<div id="adminPanel" class="bg-red-900 p-4 rounded-xl mb-6 hidden">
+  <h2 class="font-bold mb-2">🛠 Adminpanel</h2>
+  <input id="newUser" placeholder="Nytt användarnamn" class="input">
+  <input id="newPass" placeholder="Lösenord" class="input">
+  <select id="newRole" class="input">
+    <option value="user">Användare</option>
+    <option value="admin">Admin</option>
+  </select>
+  <button onclick="addUser()" class="btn bg-red-600">Skapa konto</button>
+  <ul id="userList" class="text-sm mt-2"></ul>
+</div>
+
+<!-- CONTENT -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+<div class="box">
+  <h2 class="font-bold">👤 Person</h2>
+  <input id="pName" placeholder="Namn" class="input">
+  <input id="pPnr" placeholder="Personnummer" class="input">
+  <button onclick="addPerson()" class="btn">Skapa</button>
+  <ul id="personList"></ul>
+</div>
+
+<div class="box">
+  <h2 class="font-bold">💸 Böter</h2>
+  <input id="finePerson" placeholder="Person-ID" class="input">
+  <input id="fineAmount" placeholder="Belopp" class="input">
+  <input id="fineReason" placeholder="Orsak" class="input">
+  <button onclick="addFine()" class="btn">Skapa bot + PDF</button>
+  <ul id="fineList"></ul>
+</div>
+
+<div class="box">
+  <h2 class="font-bold">📂 Förundersökning</h2>
+  <input id="fuTitle" placeholder="Ärende" class="input">
+  <input id="fuPerson" placeholder="Person-ID" class="input">
+  <button onclick="addFU()" class="btn">Skapa FU</button>
+  <ul id="fuList"></ul>
+</div>
+
+</div>
+
+<div class="box mt-6">
+  <h2 class="font-bold">📝 Rapport</h2>
+  <input id="repFU" placeholder="FU-ID" class="input">
+  <input id="repText" placeholder="Text" class="input">
+  <button onclick="addReport()" class="btn">Skapa rapport</button>
+  <ul id="reportList"></ul>
+</div>
+
+<div class="box mt-6">
+  <h2 class="font-bold">📊 Statistik</h2>
+  <canvas id="stats"></canvas>
+</div>
+
+<button onclick="logout()" class="btn mt-6 bg-gray-700">Logga ut</button>
+</div>
+
+<script>
+/* ===== DATABASE ===== */
+let db = JSON.parse(localStorage.getItem("polisDB")) || {
+  users: [
+    { username:"Polisnordic2025", password:"polisennordic123", role:"admin" }
+  ],
+  persons: [],
+  fines: [],
+  investigations: [],
+  reports: []
+};
+let currentUser = null;
+
+function save(){ localStorage.setItem("polisDB", JSON.stringify(db)); }
+
+/* ===== LOGIN ===== */
+function login(){
+  const u = loginUser.value;
+  const p = loginPass.value;
+  const found = db.users.find(x=>x.username===u && x.password===p);
+  if(!found){ loginMsg.innerText="Fel uppgifter"; return; }
+  currentUser = found;
+  loginBox.classList.add("hidden");
+  system.classList.remove("hidden");
+  if(found.role==="admin") adminPanel.classList.remove("hidden");
+  render();
+}
+function logout(){ location.reload(); }
+
+/* ===== ADMIN ===== */
+function addUser(){
+  db.users.push({
+    username:newUser.value,
+    password:newPass.value,
+    role:newRole.value
+  });
+  save(); renderUsers();
+}
+function deleteUser(u){
+  db.users = db.users.filter(x=>x.username!==u);
+  save(); renderUsers();
+}
+function renderUsers(){
+  userList.innerHTML = db.users.map(u=>
+    `<li>${u.username} (${u.role})
+    ${u.username!=="Polisnordic2025"?
+    `<button onclick="deleteUser('${u.username}')" class="text-red-400">X</button>`:""}
+    </li>`).join("");
+}
+
+/* ===== PERSON ===== */
+function addPerson(){
+  db.persons.push({id:Date.now(),name:pName.value,pnr:pPnr.value});
+  save(); render();
+}
+
+/* ===== FINE + PDF ===== */
+function addFine(){
+  const f={id:Date.now(),personId:finePerson.value,amount:fineAmount.value,reason:fineReason.value,date:new Date().toLocaleString()};
+  db.fines.push(f); save(); pdf(f); render();
+}
+function pdf(f){
+  const {jsPDF}=window.jspdf;
+  const d=new jsPDF();
+  d.text("POLIS NORDIC",20,20);
+  d.text(`Bot ID: ${f.id}`,20,40);
+  d.text(`Person: ${f.personId}`,20,50);
+  d.text(`Belopp: ${f.amount} kr`,20,60);
+  d.text(`Orsak: ${f.reason}`,20,70);
+  d.save(`bot_${f.id}.pdf`);
+}
+
+/* ===== FU ===== */
+function addFU(){
+  db.investigations.push({id:Date.now(),title:fuTitle.value,personId:fuPerson.value});
+  save(); render();
+}
+
+/* ===== REPORT ===== */
+function addReport(){
+  db.reports.push({id:Date.now(),fuId:repFU.value,text:repText.value});
+  save(); render();
+}
+
+/* ===== DELETE (ADMIN) ===== */
+function del(type,id){
+  if(currentUser.role!=="admin") return;
+  db[type]=db[type].filter(x=>x.id!==id);
+  save(); render();
+}
+
+/* ===== RENDER ===== */
+function render(){
+  renderUsers();
+  personList.innerHTML=db.persons.map(p=>`<li>${p.id} ${p.name}</li>`).join("");
+  fineList.innerHTML=db.fines.map(f=>`<li>${f.amount}kr ${currentUser.role==="admin"?`<button onclick="del('fines',${f.id})">❌</button>`:""}</li>`).join("");
+  fuList.innerHTML=db.investigations.map(f=>`<li>${f.title} ${currentUser.role==="admin"?`<button onclick="del('investigations',${f.id})">❌</button>`:""}</li>`).join("");
+  reportList.innerHTML=db.reports.map(r=>`<li>${r.text} ${currentUser.role==="admin"?`<button onclick="del('reports',${r.id})">❌</button>`:""}</li>`).join("");
+  stats();
+}
+function stats(){
+  new Chart(stats,{
+    type:"bar",
+    data:{labels:["Personer","Böter","FU","Rapporter"],
+    datasets:[{data:[db.persons.length,db.fines.length,db.investigations.length,db.reports.length]}]}
+  });
+}
+</script>
+
+<style>
+.input{width:100%;padding:8px;margin-bottom:6px;color:black;border-radius:6px}
+.btn{width:100%;padding:8px;background:#2563eb;border-radius:6px}
+.box{background:#1f2937;padding:12px;border-radius:12px}
+</style>
+
+</body>
+</html>
